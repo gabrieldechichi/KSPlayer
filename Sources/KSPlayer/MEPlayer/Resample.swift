@@ -103,7 +103,10 @@ class VideoSwresample: FrameChange {
         let dstWidth = dstWidth ?? width
         let dstHeight = dstHeight ?? height
         let pixelFormatType: OSType
-        if self.dstWidth == nil, self.dstHeight == nil, dstFormat == nil, let osType = format.osType() {
+        // (hana-su fork) leftShift>0 formats (10-bit planar, low-bit-aligned) can't be raw-copied
+        // into P010 — they must go through swscale so the samples land in P010's high bits. Excluding
+        // them here forces the else branch (swscale to bestPixelFormat = P010LE).
+        if self.dstWidth == nil, self.dstHeight == nil, dstFormat == nil, format.leftShift == 0, let osType = format.osType() {
             pixelFormatType = osType
             sws_freeContext(imgConvertCtx)
             imgConvertCtx = nil
@@ -121,9 +124,11 @@ class VideoSwresample: FrameChange {
         let format = AVPixelFormat(rawValue: frame.format)
         let width = frame.width
         let height = frame.height
-        if format.leftShift > 0 {
-            return PixelBuffer(frame: frame)
-        }
+        // (hana-su fork) Do NOT early-return a CPU PixelBuffer for high-bit-depth (leftShift>0)
+        // formats — that forces the Metal render path, leaving the AVSampleBufferDisplayLayer empty
+        // so Picture-in-Picture can't start. Instead convert to a P010 CVPixelBuffer (see setup()),
+        // which feeds the sample-buffer layer and is PiP-capable. swscale realigns the low-bit
+        // samples into P010's high bits.
         let pbuf = transfer(format: format, width: width, height: height, data: Array(tuple: frame.data), linesize: Array(tuple: frame.linesize))
         if let pbuf {
             pbuf.aspectRatio = frame.sample_aspect_ratio.size
