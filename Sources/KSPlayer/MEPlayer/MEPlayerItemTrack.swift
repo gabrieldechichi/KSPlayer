@@ -249,8 +249,19 @@ final class AsyncPlayerItemTrack<Frame: MEFrame>: SyncPlayerItemTrack<Frame> {
                 if isEndOfFile, packetQueue.count == 0 {
                     state = .finished
                 } else {
-                    guard let packet = packetQueue.pop(wait: true), state != .flush, state != .closed else {
+                    guard let packet = packetQueue.pop(wait: true), state != .closed else {
                         continue
+                    }
+                    if state == .flush {
+                        // A seek is pending its codec flush. The reader may already have queued the keyframe the seek
+                        // landed on: dropping it (as every packet taken while flushing was) loses every frame up to the
+                        // next keyframe. A keyframe at or before the seek time belongs to the new position: flush, then
+                        // decode it. Anything else taken now is from before the seek.
+                        guard packet.isKeyFrame, seekTime == 0 || packet.assetTrack.timebase.cmtime(for: packet.timestamp).seconds <= seekTime + 0.001 else {
+                            continue
+                        }
+                        decoderMap.values.forEach { $0.doFlushCodec() }
+                        state = .decoding
                     }
                     autoreleasepool {
                         doDecode(packet: packet)

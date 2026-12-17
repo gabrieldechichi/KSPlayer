@@ -401,7 +401,7 @@ extension MEPlayerItem {
             wantedStreamNb = -1
         }
         let index = av_find_best_stream(formatCtx, AVMEDIA_TYPE_AUDIO, wantedStreamNb, videoIndex, nil, 0)
-        if let first = audios.first(where: {
+        if !options.audioDisable, let first = audios.first(where: {
             index > 0 ? $0.trackID == index : true
         }), first.codecpar.codec_id != AV_CODEC_ID_NONE {
             first.isEnabled = true
@@ -475,11 +475,16 @@ extension MEPlayerItem {
                     }
                     timeStamp = position + increase
                 } else {
-                    increase *= Int64(AV_TIME_BASE)
-                    timeStamp = Int64(time.seconds) * Int64(AV_TIME_BASE) + increase
+                    // exact, in AV_TIME_BASE units (the seconds were truncated to whole seconds, so a seek could land
+                    // up to a second off and, with the window below, skip past the target to the next keyframe)
+                    timeStamp = Int64(((seekTime + startTime.seconds) * Double(AV_TIME_BASE)).rounded())
+                    increase = timeStamp - Int64((time.seconds * Double(AV_TIME_BASE)).rounded())
                 }
-                let seekMin = increase > 0 ? timeStamp - increase + 2 : Int64.min
-                let seekMax = increase < 0 ? timeStamp - increase - 2 : Int64.max
+                // An accurate seek must start decoding at a keyframe at or before the target (frames before it are
+                // decoded and dropped); a later keyframe would skip the target.
+                let accurate = options.isAccurateSeek && !seekByBytes
+                let seekMin = accurate ? Int64.min : increase > 0 ? timeStamp - increase + 2 : Int64.min
+                let seekMax = accurate ? timeStamp : increase < 0 ? timeStamp - increase - 2 : Int64.max
                 // can not seek to key frame
                 let seekStartTime = CACurrentMediaTime()
                 var result = avformat_seek_file(formatCtx, -1, seekMin, timeStamp, seekMax, seekFlags)

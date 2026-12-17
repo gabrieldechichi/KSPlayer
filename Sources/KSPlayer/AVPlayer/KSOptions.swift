@@ -85,6 +85,9 @@ open class KSOptions {
     public var hardwareDecode = KSOptions.hardwareDecode
     public var asynchronousDecompression = KSOptions.asynchronousDecompression
     public var videoDisable = false
+    /// Open no audio track. KSPlayer's own clock then runs on the video and drifts fast (measured +25%), so set
+    /// this only with an external clock: a KSOptions subclass overriding videoClockSync.
+    public var audioDisable = false
     public var canStartPictureInPictureAutomaticallyFromInline = KSOptions.canStartPictureInPictureAutomaticallyFromInline
     public var automaticWindowResize = true
     @Published
