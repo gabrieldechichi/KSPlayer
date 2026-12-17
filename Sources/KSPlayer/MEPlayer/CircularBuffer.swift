@@ -41,9 +41,15 @@ public class CircularBuffer<Item: ObjectQueueItem> {
     }
 
     public func push(_ value: Item) {
+        push(value, if: { true })
+    }
+
+    /// Pushes only if `keep` (evaluated under the buffer's lock) is true — so a flush can't land between a caller's
+    /// check that the value is still wanted and the push itself.
+    public func push(_ value: Item, if keep: () -> Bool) {
         condition.lock()
         defer { condition.unlock() }
-        if destroyed {
+        if destroyed || !keep() {
             return
         }
         if _buffer[Int(tailIndex & mask)] != nil {

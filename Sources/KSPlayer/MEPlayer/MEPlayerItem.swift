@@ -127,7 +127,7 @@ public final class MEPlayerItem: Sendable {
         timer.fireDate = Date.distantFuture
         operationQueue.name = "KSPlayer_" + String(describing: self).components(separatedBy: ".").last!
         operationQueue.maxConcurrentOperationCount = 1
-        operationQueue.qualityOfService = .userInteractive
+        operationQueue.qualityOfService = options.workQualityOfService
         _ = MEPlayerItem.onceInitial
     }
 
@@ -426,7 +426,7 @@ extension MEPlayerItem {
             self.readThread()
         }
         readOperation?.queuePriority = .veryHigh
-        readOperation?.qualityOfService = .userInteractive
+        readOperation?.qualityOfService = options.workQualityOfService
         if let readOperation {
             operationQueue.addOperation(readOperation)
         }
@@ -682,11 +682,14 @@ extension MEPlayerItem: MediaPlayback {
 
     public func seek(time: TimeInterval, completion: @escaping ((Bool) -> Void)) {
         if state == .reading || state == .paused {
+            // Flush the tracks before waking the reader: flushed after (as it was), the flush could land after the
+            // reader had already seeked and queued the new keyframe, dropping it — so every frame up to the next
+            // keyframe was lost (measured: 8.6 s of picture on a long GOP). The reader flushes them again itself.
+            allPlayerItemTracks.forEach { $0.seek(time: time) }
             seekTime = time
             state = .seeking
             seekingCompletionHandler = completion
             condition.broadcast()
-            allPlayerItemTracks.forEach { $0.seek(time: time) }
         } else if state == .finished {
             seekTime = time
             state = .seeking

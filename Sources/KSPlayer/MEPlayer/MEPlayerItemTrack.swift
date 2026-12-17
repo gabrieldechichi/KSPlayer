@@ -69,6 +69,11 @@ class SyncPlayerItemTrack<Frame: MEFrame>: PlayerItemTrackProtocol, CustomString
         state = .decoding
     }
 
+    /// Bumped by every seek, before the output queue is flushed. A frame is queued only if no seek came since its
+    /// packet started decoding (checked under the queue's lock): a frame from the old position could otherwise land in
+    /// the queue just after the flush — measured: the queue filled with such frames, the decoder blocked on the full
+    /// queue, and the player showed nothing after the seek.
+    fileprivate var seekGeneration = 0
     func seek(time: TimeInterval) {
         if options.isAccurateSeek {
             seekTime = time
@@ -77,6 +82,7 @@ class SyncPlayerItemTrack<Frame: MEFrame>: PlayerItemTrackProtocol, CustomString
         }
         isEndOfFile = false
         state = .flush
+        seekGeneration &+= 1
         outputRenderQueue.flush()
         isLoopModel = false
     }
@@ -127,6 +133,7 @@ class SyncPlayerItemTrack<Frame: MEFrame>: PlayerItemTrackProtocol, CustomString
             }
         }
         lastPacketBytes += packet.size
+        let generation = seekGeneration
         let decoder = decoderMap.value(for: packet.assetTrack.trackID, default: makeDecode(assetTrack: packet.assetTrack))
 //        var startTime = CACurrentMediaTime()
         decoder.decodeFrame(from: packet) { [weak self] result in
@@ -139,7 +146,7 @@ class SyncPlayerItemTrack<Frame: MEFrame>: PlayerItemTrackProtocol, CustomString
 //                    startTime = CACurrentMediaTime()
 //                }
                 let frame = try result.get()
-                if self.state == .flush || self.state == .closed {
+                if self.state == .flush || self.state == .closed || generation != self.seekGeneration {
                     return
                 }
                 if self.seekTime > 0 {
@@ -147,12 +154,14 @@ class SyncPlayerItemTrack<Frame: MEFrame>: PlayerItemTrackProtocol, CustomString
 //                    KSLog("seektime \(self.seekTime), frame \(frame.seconds), mediaType \(packet.assetTrack.mediaType)")
                     if timestamp <= 0 || frame.timebase.cmtime(for: timestamp).seconds < self.seekTime {
                         return
-                    } else {
+                    } else if frame.timebase.cmtime(for: frame.timestamp).seconds > self.seekTime + 1 {
+                        // Keep dropping frames from before the seek time until decoding is well past it: frames come out
+                        // of the decoder out of order (B-frames), so an earlier one can follow the first one past it.
                         self.seekTime = 0.0
                     }
                 }
                 if let frame = frame as? Frame {
-                    self.outputRenderQueue.push(frame)
+                    self.outputRenderQueue.push(frame, if: { generation == self.seekGeneration })
                     self.outputRenderQueue.fps = packet.assetTrack.nominalFrameRate
                 }
             } catch {
@@ -205,7 +214,7 @@ final class AsyncPlayerItemTrack<Frame: MEFrame>: SyncPlayerItemTrack<Frame> {
         super.init(mediaType: mediaType, frameCapacity: frameCapacity, options: options)
         operationQueue.name = "KSPlayer_" + mediaType.rawValue
         operationQueue.maxConcurrentOperationCount = 1
-        operationQueue.qualityOfService = .userInteractive
+        operationQueue.qualityOfService = options.workQualityOfService
     }
 
     override func putPacket(packet: Packet) {
@@ -226,7 +235,7 @@ final class AsyncPlayerItemTrack<Frame: MEFrame>: SyncPlayerItemTrack<Frame> {
             self.decodeThread()
         }
         decodeOperation.queuePriority = .veryHigh
-        decodeOperation.qualityOfService = .userInteractive
+        decodeOperation.qualityOfService = options.workQualityOfService
         operationQueue.addOperation(decodeOperation)
     }
 

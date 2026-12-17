@@ -38,7 +38,7 @@ public class KSMEPlayer: NSObject {
     }
 
     private lazy var _pipController: Any? = {
-        if #available(iOS 15.0, tvOS 15.0, macOS 12.0, *), let videoOutput {
+        if #available(iOS 15.0, tvOS 15.0, macOS 12.0, *), let videoOutput, !options.pictureInPictureDisable {
             let contentSource = AVPictureInPictureController.ContentSource(sampleBufferDisplayLayer: videoOutput.displayLayer, playbackDelegate: self)
             let pip = KSPictureInPictureController(contentSource: contentSource)
             return pip
@@ -154,11 +154,13 @@ private extension KSMEPlayer {
         runOnMainThread { [weak self] in
             guard let self else { return }
             let isPaused = !(self.playbackState == .playing && self.loadState == .playable)
+            // With no audio track (audioDisable) the audio output has nothing to play: starting and stopping its
+            // engine on every seek cost tens of ms of the main thread each time.
             if isPaused {
-                self.audioOutput.pause()
+                if !self.options.audioDisable { self.audioOutput.pause() }
                 self.videoOutput?.pause()
             } else {
-                self.audioOutput.play()
+                if !self.options.audioDisable { self.audioOutput.play() }
                 self.videoOutput?.play()
             }
             self.delegate?.changeLoadState(player: self)
@@ -367,7 +369,7 @@ extension KSMEPlayer: MediaPlayerProtocol {
         playerItem.seek(time: seekTime) { [weak self] result in
             guard let self else { return }
             if result {
-                self.audioOutput.flush()
+                if !self.options.audioDisable { self.audioOutput.flush() }   // a synchronous call to the audio server
                 runOnMainThread { [weak self] in
                     guard let self else { return }
                     if let controlTimebase = self.videoOutput?.displayLayer.controlTimebase {

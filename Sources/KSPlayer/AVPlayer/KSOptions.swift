@@ -88,6 +88,11 @@ open class KSOptions {
     /// Open no audio track. KSPlayer's own clock then runs on the video and drifts fast (measured +25%), so set
     /// this only with an external clock: a KSOptions subclass overriding videoClockSync.
     public var audioDisable = false
+    /// Priority of the read and decode threads. Lower it when several players decode at once, so the main thread
+    /// (where the picture is drawn) keeps the CPU.
+    public var workQualityOfService: QualityOfService = .userInteractive
+    /// No Picture-in-Picture controller: AVKit otherwise follows every play, pause and seek on the main thread.
+    public var pictureInPictureDisable = false
     public var canStartPictureInPictureAutomaticallyFromInline = KSOptions.canStartPictureInPictureAutomaticallyFromInline
     public var automaticWindowResize = true
     @Published
