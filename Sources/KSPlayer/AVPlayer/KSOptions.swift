@@ -525,6 +525,11 @@ public extension KSOptions {
     }
 
     static func outputNumberOfChannels(channelCount: AVAudioChannelCount) -> AVAudioChannelCount {
+        #if os(iOS)
+        // A phone's speaker and headphones have two channels: surround is mixed down to them here, the centre (the voices)
+        // into both. Passed on with six channels, the centre was lost whenever the route reports spatial audio.
+        return 2
+        #else
         let maximumOutputNumberOfChannels = AVAudioChannelCount(AVAudioSession.sharedInstance().maximumOutputNumberOfChannels)
         let preferredOutputNumberOfChannels = AVAudioChannelCount(AVAudioSession.sharedInstance().preferredOutputNumberOfChannels)
         let isSpatialAudioEnabled = isSpatialAudioEnabled(channelCount: channelCount)
@@ -555,6 +560,7 @@ public extension KSOptions {
         // 不在这里设置setPreferredOutputNumberOfChannels,因为这个方法会在获取音轨信息的时候，进行调用。
         KSLog("[audio] outputNumberOfChannels: \(AVAudioSession.sharedInstance().outputNumberOfChannels) output channelCount: \(channelCount)")
         return channelCount
+        #endif
     }
     #endif
 }
