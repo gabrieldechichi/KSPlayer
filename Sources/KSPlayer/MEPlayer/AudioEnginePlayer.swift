@@ -113,6 +113,8 @@ public class AudioEnginePlayer: AudioOutput {
     private var sampleSize = UInt32(MemoryLayout<Float>.size)
     private var currentRenderReadOffset = UInt32(0)
     private var outputLatency = TimeInterval(0)
+    /// Every buffer as it is handed to the output, one buffer per channel (on the audio thread): for measuring what is heard.
+    public static var onSamples: ((UnsafeMutableAudioBufferListPointer, UInt32) -> Void)?
     public weak var renderSource: OutputRenderSourceDelegate?
     private var currentRender: AudioFrame? {
         didSet {
@@ -308,6 +310,7 @@ public class AudioEnginePlayer: AudioOutput {
                 memset(ioData[i].mData! + Int(sizeCopied), 0, sizeLeft)
             }
         }
+        Self.onSamples?(ioData, numberOfFrames)
     }
 
     private func audioPlayerDidRenderSample(sampleTimestamp _: AudioTimeStamp) {
