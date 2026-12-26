@@ -106,29 +106,29 @@ class FFmpegDecode: DecodeProtocol {
                             } else if sideData.type == AV_FRAME_DATA_MASTERING_DISPLAY_METADATA {
                                 let data = sideData.data.withMemoryRebound(to: AVMasteringDisplayMetadata.self, capacity: 1) { $0 }.pointee
                                 displayData = MasteringDisplayMetadata(
-                                    display_primaries_r_x: UInt16(data.display_primaries.0.0.num).bigEndian,
-                                    display_primaries_r_y: UInt16(data.display_primaries.0.1.num).bigEndian,
-                                    display_primaries_g_x: UInt16(data.display_primaries.1.0.num).bigEndian,
-                                    display_primaries_g_y: UInt16(data.display_primaries.1.1.num).bigEndian,
-                                    display_primaries_b_x: UInt16(data.display_primaries.2.1.num).bigEndian,
-                                    display_primaries_b_y: UInt16(data.display_primaries.2.1.num).bigEndian,
-                                    white_point_x: UInt16(data.white_point.0.num).bigEndian,
-                                    white_point_y: UInt16(data.white_point.1.num).bigEndian,
-                                    minLuminance: UInt32(data.min_luminance.num).bigEndian,
-                                    maxLuminance: UInt32(data.max_luminance.num).bigEndian
+                                    display_primaries_r_x: data.display_primaries.0.0.scaled(50000, as: UInt16.self).bigEndian,
+                                    display_primaries_r_y: data.display_primaries.0.1.scaled(50000, as: UInt16.self).bigEndian,
+                                    display_primaries_g_x: data.display_primaries.1.0.scaled(50000, as: UInt16.self).bigEndian,
+                                    display_primaries_g_y: data.display_primaries.1.1.scaled(50000, as: UInt16.self).bigEndian,
+                                    display_primaries_b_x: data.display_primaries.2.0.scaled(50000, as: UInt16.self).bigEndian,
+                                    display_primaries_b_y: data.display_primaries.2.1.scaled(50000, as: UInt16.self).bigEndian,
+                                    white_point_x: data.white_point.0.scaled(50000, as: UInt16.self).bigEndian,
+                                    white_point_y: data.white_point.1.scaled(50000, as: UInt16.self).bigEndian,
+                                    minLuminance: data.min_luminance.scaled(10000, as: UInt32.self).bigEndian,
+                                    maxLuminance: data.max_luminance.scaled(10000, as: UInt32.self).bigEndian
                                 )
                             } else if sideData.type == AV_FRAME_DATA_CONTENT_LIGHT_LEVEL {
                                 let data = sideData.data.withMemoryRebound(to: AVContentLightMetadata.self, capacity: 1) { $0 }.pointee
                                 contentData = ContentLightMetadata(
-                                    MaxCLL: UInt16(data.MaxCLL).bigEndian,
-                                    MaxFALL: UInt16(data.MaxFALL).bigEndian
+                                    MaxCLL: UInt16(clamping: data.MaxCLL).bigEndian,
+                                    MaxFALL: UInt16(clamping: data.MaxFALL).bigEndian
                                 )
                             } else if sideData.type == AV_FRAME_DATA_AMBIENT_VIEWING_ENVIRONMENT {
                                 let data = sideData.data.withMemoryRebound(to: AVAmbientViewingEnvironment.self, capacity: 1) { $0 }.pointee
                                 ambientViewingEnvironment = AmbientViewingEnvironment(
-                                    ambient_illuminance: UInt32(data.ambient_illuminance.num).bigEndian,
-                                    ambient_light_x: UInt16(data.ambient_light_x.num).bigEndian,
-                                    ambient_light_y: UInt16(data.ambient_light_y.num).bigEndian
+                                    ambient_illuminance: data.ambient_illuminance.scaled(10000, as: UInt32.self).bigEndian,
+                                    ambient_light_x: data.ambient_light_x.scaled(50000, as: UInt16.self).bigEndian,
+                                    ambient_light_y: data.ambient_light_y.scaled(50000, as: UInt16.self).bigEndian
                                 )
                             }
                         }
@@ -202,5 +202,15 @@ class FFmpegDecode: DecodeProtocol {
         if codecContext != nil {
             avcodec_flush_buffers(codecContext)
         }
+    }
+}
+
+private extension AVRational {
+    /// The value in the units of the HDR metadata (1/50000 for a colour coordinate, 1/10000 cd/m² for a luminance).
+    /// The numerator alone is only that when the decoder happens to use this denominator (HEVC does; AV1 and Matroska
+    /// have their own, and a numerator too big for the field stopped the app).
+    func scaled<T: FixedWidthInteger>(_ units: Double, as _: T.Type) -> T {
+        guard den != 0 else { return 0 }
+        return T(clamping: Int64((Double(num) / Double(den) * units).rounded()))
     }
 }
